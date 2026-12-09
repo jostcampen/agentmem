@@ -191,3 +191,18 @@ class TestInstall(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReportTest(unittest.TestCase):
+    def test_reports_are_never_overwritten(self):
+        from agentmem import curator
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            kb = KB(root=tmp)
+            rep = {"apply": {"conflict": [{"id": "M-a", "against": "M-b"}]}, "maintenance": {}}
+            first = curator.write_report(kb, rep)
+            second = curator.write_report(kb, {"apply": {}, "maintenance": {}})
+            self.assertNotEqual(first, second)
+            self.assertIn("M-b", first.read_text())
+        finally:
+            shutil.rmtree(tmp)

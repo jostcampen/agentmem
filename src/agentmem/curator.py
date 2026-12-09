@@ -182,7 +182,10 @@ def write_report(kb: KB, rep: Dict) -> Path:
         lines.append("")
     m = rep.get("maintenance", {})
     lines += [f"## maintenance", f"- missing files: {len(m.get('missing_files', []))}", f"- stale assumptions: {len(m.get('stale_assumed', []))}"]
-    path = d / f"{today()}.md"
+    path, n = d / f"{today()}.md", 1
+    while path.exists():  # several runs a day: never overwrite an earlier report (it records conflict pairs)
+        n += 1
+        path = d / f"{today()}-{n}.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
