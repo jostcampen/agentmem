@@ -1,0 +1,24 @@
+{
+  "name": "Lumen Robotics (demo)",
+  "language": "en",
+  "tags": {
+    "customer:harbor": "Harbor Foods, a customer",
+    "customer:vela": "Vela Medical, a customer",
+    "repo:core": "shared product core",
+    "repo:harbor-tenant": "Harbor's tenant repository",
+    "action:create-ticket": "opening a GitHub issue",
+    "action:deploy": "deploying to an environment",
+    "action:replay-run": "re-running a production order offline",
+    "place:prod-storage": "production blob storage",
+    "topic:matching": "article matching"
+  },
+  "places": [
+    {"match": "~/work/harbor", "tags": ["customer:harbor"]},
+    {"match": "~/work/core", "tags": ["repo:core"]}
+  ],
+  "actions": {
+    "action:create-ticket": ["^gh issue create", "createIssue"],
+    "action:deploy": ["^make deploy", "az deployment"]
+  },
+  "prompt": {"budget_words": 450, "core_limit": 10, "here_limit": 8}
+}
