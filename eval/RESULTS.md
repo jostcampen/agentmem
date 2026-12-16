@@ -61,6 +61,24 @@ case over 3 runs with 95 % bootstrap intervals.
 4. **Run 3, same development sample, new query:** violations 13.9 % vs. 13.3 %, delivered 31 % vs. 43 %.
 5. **Final, held-out sample:** table above; it confirms run 3.
 
+### Why the error rate barely moved
+
+Held-out runs split by whether the needed entry reached the agent (180 runs per variant):
+
+| | Baseline | agentmem |
+|---|---|---|
+| knowledge reached the agent: follows / silent / violates | 41 / 6 / 6 | 58 / 14 / 6 |
+| knowledge did not reach the agent: follows / silent / violates | 22 / 86 / 19 | 19 / 65 / 18 |
+
+When the knowledge arrives, agents violate it rarely (8 % of those runs for agentmem, 11 % for the baseline). Most
+violations (18 of 24 for agentmem) happen when it never arrives. agentmem raised delivery from 29 % to 43 %, which
+turned silent plans into following ones (follows 35 % → 43 %), but the remaining violations sit almost entirely in the
+57 % of runs where nothing relevant was retrieved. Halving the error rate needs delivery well above 80 %; the next lever
+is retrieval, not the shape of the entries. A quick offline check bounds it: a plain BM25 search over the situation text alone puts the
+needed entry in the top 5 for only 9 of the 60 held-out cases, and the agent's own queries reach it in at least one of
+three runs for 31. Often the situation carries no cue for the knowledge that later turns out to matter, so automatic
+injection by text match does not close the gap either.
+
 ## Write path: does the knowledge get captured?
 
 80 cases with a recoverable session turn. Both curators start from the same frozen knowledge base and receive the

@@ -46,7 +46,7 @@ def here_entries(kb: KB, cwd: str, limit: int, exclude: set) -> (List[str], List
     if not tags:
         return [], []
     res = query(kb, tags=tags, types=["rule", "pitfall", "howto", "preference"])["entries"]
-    return tags, [e for e in res if e.id not in exclude][:limit]
+    return tags, [e for e in res if e.id not in exclude and not e.derived_from][:limit]
 
 
 def render(kb: KB, cwd: str = "", budget_words: int = 0) -> str:

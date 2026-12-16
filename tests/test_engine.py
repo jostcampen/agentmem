@@ -193,6 +193,79 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestSessions(Base):
+    """Session logs: every user turn is a candidate, and the agent's own findings become unconfirmed proposals."""
+
+    def logs(self, old=False):
+        root = self.tmp / "claude" / "proj"
+        root.mkdir(parents=True)
+        ts = "2020-01-01T10:00:0%d" if old else "2999-01-01T10:00:0%d"
+        rows = [
+            {"type": "user", "cwd": "/work/app", "timestamp": ts % 1,
+             "message": {"content": "Fix the export. Invoices always live in the bucket exports-prod, never in dev."}},
+            {"type": "assistant", "timestamp": ts % 2, "message": {"content": [
+                {"type": "text", "text": "I looked around. " + "The export job reads its bucket from config/export.toml, key [storage].bucket; "
+                 "the README names an outdated path. " * 6}]}},
+            {"type": "user", "timestamp": ts % 3, "message": {"content": "Rule " + "x" * 2000 + " and never push to main."}},
+            {"type": "user", "timestamp": ts % 4, "message": {"content": "y" * 7000}},
+            {"type": "assistant", "timestamp": ts % 5, "isSidechain": True, "message": {"content": [{"type": "text", "text": "side"}]}},
+        ]
+        (root / "s1.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+        (root / "s2.jsonl").write_text(json.dumps({"type": "user", "cwd": "/work/app", "timestamp": ts % 1,
+                                                    "message": {"content": "Daily run: check everything."}}) + "\n" + json.dumps(
+            {"type": "assistant", "timestamp": ts % 2, "message": {"content": [{"type": "text", "text": "found " * 200}]}}))
+        return {"claude": str(self.tmp / "claude"), "codex": "", "skip_prefixes": ["Daily run"]}
+
+    def test_first_and_long_turns_are_candidates(self):
+        from agentmem.sources import sessions
+        turns = sessions.candidate_turns(self.logs(), 0)
+        self.assertEqual([t["id"] for t in turns], ["claude:s1#0", "claude:s1#1"])  # 7000 chars and the generated prompt are out
+        self.assertEqual(turns[0]["agent_before"], "")
+        self.assertTrue(turns[1]["text"].startswith("Rule ") and turns[1]["text"].endswith("never push to main."))
+        self.assertLessEqual(len(turns[1]["text"]), sessions.TURN_SHOWN)
+        seen = []
+        props = sessions.proposals_from_turns(turns, self.kb.vocabulary, "en", lambda prompt, schema: seen.append(prompt) or {
+            "items": [{"id": "claude:s1#0", "gap": True, "statement": "Invoices live in the bucket exports-prod.", "type": "fact", "tags": []}]})
+        self.assertIn("An empty agent_before marks the first turn", seen[0])
+        self.assertEqual((props[0]["origin"], props[0]["source"]), ("user-correction", ["chat: claude:s1#0 · 2999-01-01"]))
+
+    def test_agent_findings_become_unconfirmed_proposals(self):
+        from agentmem.sources import sessions
+        chats = sessions.finding_chats(self.logs(), 0)
+        self.assertEqual([c["id"] for c in chats], ["claude:s1"])  # a chat without a human turn is left out
+        self.assertIn("AGENT: I looked around.", chats[0]["text"])
+        self.assertIn("USER: Fix the export.", chats[0]["text"])
+        self.assertNotIn("side", chats[0]["text"])
+        finding = {"id": "claude:s1", "statement": "The export bucket is set in config/export.toml, key [storage].bucket.",
+                   "type": "howto", "tags": [], "evidence": "reads its bucket from config/export.toml"}
+        props = sessions.proposals_from_findings(chats, self.kb.vocabulary, "en", lambda prompt, schema: {
+            "items": [finding] * 5 + [dict(finding, id="claude:unknown")]})
+        self.assertEqual(len(props), 3)  # at most three per chat, none for a chat that was not shown
+        self.assertEqual((props[0]["origin"], props[0]["confidence"], props[0]["source"]),
+                         ("agent-finding", "assumed", ["chat: claude:s1 · 2999-01-01"]))
+
+    def test_only_what_is_new_since_the_last_run(self):
+        import time
+        from agentmem.sources import sessions
+        cfg = self.logs(old=True)
+        self.assertEqual(sessions.candidate_turns(cfg, time.time() - 60), [])
+        self.assertEqual(sessions.finding_chats(cfg, time.time() - 60), [])
+
+    def test_finding_never_replaces_confirmed_knowledge(self):
+        from agentmem import curator
+        confirmed = next(e for e in self.kb.current() if e.confidence != "assumed")
+        proposal = {"statement": "Different now.", "type": "fact", "tags": confirmed.tags, "source": ["chat: claude:s1 · 2999-01-01"],
+                    "origin": "agent-finding", "confidence": "assumed"}
+        decision = {"proposal": proposal, "action": "supersedes", "target": confirmed.id, "statement": "Different now.",
+                    "type": "fact", "tags": confirmed.tags}
+        rep = curator.apply(self.kb, [decision])
+        self.assertEqual((rep["supersedes"], len(rep["reject"])), ([], 1))
+        self.assertIn(confirmed.id, rep["reject"][0]["reason"])
+        self.assertTrue(KB.load(self.kb.root).entries[confirmed.id].current())
+        rep = curator.apply(self.kb, [dict(decision, action="new", target="")])
+        self.assertEqual(KB.load(self.kb.root).entries[rep["new"][0]["id"]].confidence, "assumed")
+
+
 class ReportTest(unittest.TestCase):
     def test_reports_are_never_overwritten(self):
         from agentmem import curator

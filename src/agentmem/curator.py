@@ -74,8 +74,13 @@ def collect(kb: KB, llm: Callable, since: float) -> List[Dict]:
     src = kb.config.get("sources", {})
     if "sessions" in src:
         from .sources import sessions
-        turns = sessions.candidate_turns(src["sessions"], since)
-        props += sessions.proposals_from_turns(turns, kb.vocabulary, kb.config.get("language", "en"), llm)
+        loaded = list(sessions.sessions(src["sessions"], since))
+        language = kb.config.get("language", "en")
+        turns = sessions.candidate_turns(src["sessions"], since, loaded)
+        props += sessions.proposals_from_turns(turns, kb.vocabulary, language, llm)
+        if src["sessions"].get("findings", True):  # what the agent found out by itself, as unconfirmed proposals
+            chats = sessions.finding_chats(src["sessions"], since, loaded)
+            props += sessions.proposals_from_findings(chats, kb.vocabulary, language, llm)
     return props
 
 
@@ -127,6 +132,10 @@ def apply(kb: KB, decisions: List[Dict], dry_run: bool = False) -> Dict:
             if not dry_run:
                 kb.write(target, force=True)
             rep["duplicate"].append(target.id)
+            continue
+        if p.get("origin") == "agent-finding" and target and action in ("supersedes", "conflict") and target.confidence != "assumed":
+            # What an agent found out by itself is unconfirmed: it neither replaces nor disputes confirmed knowledge.
+            rep["reject"].append({"statement": p.get("statement"), "reason": f"unconfirmed agent finding against {target.id} ({target.confidence}): needs the user"})
             continue
         conf = "evidenced" if p.get("origin") == "user-correction" or p.get("confidence") == "evidenced" else p.get("confidence", "assumed")
         e = Entry(id=new_id(d["statement"]), type=d["type"], statement=d["statement"][:200],
